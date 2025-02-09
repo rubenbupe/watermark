@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marca de Agua en Imagen</title>
+</head>
+<body>
+	<div style="text-align: center;display: flex;flex-direction: column;align-items: center;gap: 10px;">
+    <input type="file" id="imageInput" accept="image/*">
+		<input type="text" id="watermarkInput" placeholder="Texto" style="width: 300px;">
+    <button id="processButton">Añadir marca de agua</button>
+	</div>
+    <br><br>
+    <canvas id="canvas"></canvas>
+    <br>
+    <a id="downloadLink" style="display: none;">Descargar Imagen</a>
+    
+    <script>
+        document.getElementById("processButton").addEventListener("click", function () {
+            let input = document.getElementById("imageInput");
+						let text = document.getElementById("watermarkInput").value;
+            if (input.files.length === 0) return alert("Selecciona una imagen primero");
+            
+            let reader = new FileReader();
+            reader.onload = function (event) {
+                processImage(event.target.result, text, function (resultUrl) {
+                    let canvas = document.getElementById("canvas");
+                    let ctx = canvas.getContext("2d");
+                    let image = new Image();
+                    image.src = resultUrl;
+                    image.onload = function () {
+                        canvas.width = image.width;
+                        canvas.height = image.height;
+                        ctx.drawImage(image, 0, 0);
+                        let downloadLink = document.getElementById("downloadLink");
+                        downloadLink.href = resultUrl;
+                        downloadLink.download = "imagen_marcada.png";
+                        downloadLink.style.display = "block";
+                        downloadLink.innerText = "Descargar Imagen";
+                    };
+                });
+            };
+            reader.readAsDataURL(input.files[0]);
+        });
+    </script>
+    
+    <script src="watermark.js"></script>
+</body>
+</html>

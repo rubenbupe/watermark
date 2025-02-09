@@ -1,0 +1,8 @@
+module.exports = {
+	"apps": [{
+		"name": "watermark",
+		"script": "npm",
+		"args" : "run start",
+		"node_args" : "-r dotenv/config",
+	}]
+}

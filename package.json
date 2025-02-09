@@ -1,0 +1,17 @@
+{
+	"name": "test",
+	"version": "1.0.0",
+	"main": "codigo.js",
+	"scripts": {
+		"test": "echo \"Error: no test specified\" && exit 1",
+		"start": "node app.js"
+	},
+	"author": "",
+	"license": "ISC",
+	"description": "",
+	"dependencies": {
+		"canvas": "^3.1.0",
+		"express": "^4.21.2",
+		"multer": "^1.4.5-lts.1"
+	}
+}
