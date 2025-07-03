@@ -1,20 +1,30 @@
-# Lightweight Node.js app Dockerfile with shell, curl, wget, and python3
-FROM node:20-alpine
+# Lightweight multi-stage Node.js app Dockerfile with shell, curl, wget, and python3
 
-# Install bash, curl, wget, and python3
-RUN apk add --no-cache bash curl wget python3
+# Build stage
+FROM node:20-alpine AS build
 
-# Set working directory
+# Install build dependencies for canvas
+RUN apk add --no-cache bash curl wget python3 \
+	build-base cairo-dev pango-dev jpeg-dev giflib-dev librsvg-dev
+
 WORKDIR /app
 
-# Copy necessary files
 COPY package.json ./
 COPY package-lock.json ./
 RUN npm install --production
 COPY . .
 
-# Expose port if needed (adjust if your app uses a different port)
+# Production stage
+FROM node:20-alpine AS prod
+
+# Install only runtime dependencies for canvas
+RUN apk add --no-cache bash curl wget python3 \
+	cairo pango jpeg giflib librsvg
+
+WORKDIR /app
+
+COPY --from=build /app .
+
 EXPOSE 3000
 
-# Default command
 CMD ["npm", "start"]
