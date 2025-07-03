@@ -1,8 +1,8 @@
-# Lightweight Node.js app Dockerfile with shell, curl, and wget
+# Lightweight Node.js app Dockerfile with shell, curl, wget, and python3
 FROM node:20-alpine
 
-# Install bash, curl, and wget
-RUN apk add --no-cache bash curl wget
+# Install bash, curl, wget, and python3
+RUN apk add --no-cache bash curl wget python3
 
 # Set working directory
 WORKDIR /app
