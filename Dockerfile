@@ -21,8 +21,9 @@ FROM node:20-alpine AS prod
 RUN apk add --no-cache bash curl wget python3 \
 	cairo pango jpeg giflib librsvg
 
-# Download Symbola font
-RUN wget -O /usr/share/fonts/symbola.ttf https://github.com/ChiefMikeK/ttf-symbola/raw/refs/heads/master/Symbola.ttf
+# Download Symbola font to ttf directory
+RUN mkdir -p /usr/share/fonts/ttf \
+	&& wget -O /usr/share/fonts/ttf/symbola.ttf https://github.com/ChiefMikeK/ttf-symbola/raw/refs/heads/master/Symbola.ttf
 
 # Update font cache
 RUN fc-cache -f -v
