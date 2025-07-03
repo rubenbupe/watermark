@@ -21,12 +21,6 @@ FROM node:20-alpine AS prod
 RUN apk add --no-cache bash curl wget python3 \
 	cairo pango jpeg giflib librsvg
 
-# Create font directory
-RUN mkdir -p /usr/share/fonts/apple-emoji
-
-# Download AppleColorEmoji.ttf font
-RUN wget -O /usr/share/fonts/apple-emoji/AppleColorEmoji.ttf https://github.com/samuelngs/apple-emoji-linux/releases/latest/download/AppleColorEmoji.ttf
-
 # Download Symbola font
 RUN wget -O /usr/share/fonts/symbola.ttf https://github.com/ChiefMikeK/ttf-symbola/raw/refs/heads/master/Symbola.ttf
 
