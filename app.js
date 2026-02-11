@@ -24,9 +24,7 @@ app.get('/status', (req, res) => {
 
 const mimes = ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp'];
 
-// Endpoint that receives an image and processes it
 app.post('/watermark', upload, (req, res) => {
-		// Get image
 
 		if (req.headers['x-api-key'] !== API_KEY) {
 				return res.status(403).send('Unauthorized');
@@ -51,7 +49,6 @@ app.post('/watermark', upload, (req, res) => {
 				return res.status(400).send('Watermark text is too long');
 		}
 
-		// Process image
 		processImage(image.buffer, watermarkText).then((buffer) => {
 				res.set('Content-Type', 'image/png');
 				res.send(buffer);
