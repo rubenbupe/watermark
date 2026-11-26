@@ -10,7 +10,6 @@
 	}
 })(typeof self !== "undefined" ? self : this, function () {
 	const BORDER = 20;
-	const BOTTOM = 110;
 	const DOCUMENT_SIZE = 1000;
 	const FONT_SIZE = 18;
 	const TEXT_ALPHA = 0.65;
@@ -251,6 +250,31 @@
 			strength: 0.1 + 0.3 * secureRandom()
 		}));
 
+		// A pixel is only ever moved inside the bulge that moves it, so the bulges that matter are
+		// those touching the screen plus, transitively, those overlapping one of them (order kept)
+		let screen = { minX: (0 - frameX) * scaleX, minY: (0 - frameY) * scaleY, maxX: (screenWidth - frameX) * scaleX, maxY: (screenHeight - frameY) * scaleY };
+		let touchesScreen = b => {
+			let dx = Math.max(screen.minX - b.x, 0, b.x - screen.maxX);
+			let dy = Math.max(screen.minY - b.y, 0, b.y - screen.maxY);
+			return dx * dx + dy * dy < b.radius * b.radius;
+		};
+		let relevant = new Set(bulges.filter(touchesScreen));
+		let grown = true;
+		while (grown) {
+			grown = false;
+			for (let b of bulges) {
+				if (relevant.has(b)) continue;
+				for (let r of relevant) {
+					if ((b.x - r.x) ** 2 + (b.y - r.y) ** 2 < (b.radius + r.radius) ** 2) {
+						relevant.add(b);
+						grown = true;
+						break;
+					}
+				}
+			}
+		}
+		bulges = bulges.filter(b => relevant.has(b));
+
 		let layerWidth = layer.canvas.width;
 		let layerHeight = layer.canvas.height;
 		let src = layer.getImageData(0, 0, layerWidth, layerHeight).data;
@@ -270,8 +294,9 @@
 				for (let b of bulges) {
 					let dx = x - b.x;
 					let dy = y - b.y;
-					let distance = Math.sqrt(dx * dx + dy * dy);
-					if (distance >= b.radius || distance === 0) continue;
+					let squared = dx * dx + dy * dy;
+					if (squared >= b.radius * b.radius || squared === 0) continue;
+					let distance = Math.sqrt(squared);
 					let percent = distance / b.radius;
 					let factor = 1 + ((Math.pow(percent, 1 + b.strength * 0.75) * b.radius) / distance - 1) * (1 - percent);
 					x = b.x + dx * factor;
@@ -326,14 +351,30 @@
 	// Footer (project's own layout and typography)
 	// ---------------------------------------------------------------------------
 
-	function addTextWatermark(ctx, canvasHeight, watermarkText, labelFont) {
+	const VERSION_LABEL = "v1.0";
+
+	// Ink extent of the footer line, so it gets the same margin above and below
+	function measureFooter(ctx, watermarkText, labelFont) {
+		ctx.font = labelFont;
+		let ascent = 0;
+		let descent = 0;
+		for (let label of [watermarkText, VERSION_LABEL]) {
+			let metrics = ctx.measureText(label);
+			ascent = Math.max(ascent, Math.ceil(metrics.actualBoundingBoxAscent));
+			descent = Math.max(descent, Math.ceil(metrics.actualBoundingBoxDescent));
+		}
+		return { ascent, descent, height: BORDER + ascent + descent + BORDER };
+	}
+
+	function addTextWatermark(ctx, canvasHeight, watermarkText, labelFont, footer) {
+		let baseline = canvasHeight - BORDER - footer.descent;
 		ctx.font = labelFont;
 		ctx.fillStyle = "black";
 		ctx.textAlign = "left";
-		ctx.fillText(watermarkText, 20, canvasHeight - 20);
+		ctx.fillText(watermarkText, 20, baseline);
 		ctx.textAlign = "right";
 		ctx.fillStyle = "#DDDDDD";
-		ctx.fillText("v1.0", ctx.canvas.width - 20, canvasHeight - 20);
+		ctx.fillText(VERSION_LABEL, ctx.canvas.width - 20, baseline);
 	}
 
 	// ---------------------------------------------------------------------------
@@ -351,16 +392,22 @@
 		return table;
 	}
 
-	function perlin(p, x, y) {
-		let fade = t => t * t * t * (t * (6 * t - 15) + 10);
-		let lerp = (a, b, t) => a + t * (b - a);
-		let grad = (hash, gx, gy) => {
-			let h = hash & 15;
-			let u = h < 8 ? gx : gy;
-			let v = h < 4 ? gy : h === 12 || h === 14 ? gx : 0;
-			return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
-		};
+	function fade(t) {
+		return t * t * t * (t * (6 * t - 15) + 10);
+	}
 
+	function lerp(a, b, t) {
+		return a + t * (b - a);
+	}
+
+	function grad(hash, gx, gy) {
+		let h = hash & 15;
+		let u = h < 8 ? gx : gy;
+		let v = h < 4 ? gy : h === 12 || h === 14 ? gx : 0;
+		return ((h & 1) === 0 ? u : -u) + ((h & 2) === 0 ? v : -v);
+	}
+
+	function perlin(p, x, y) {
 		let X = Math.floor(x) & 255;
 		let Y = Math.floor(y) & 255;
 		let fx = x - Math.floor(x);
@@ -375,8 +422,10 @@
 		) + 0.5;
 	}
 
-	// Strokes the contour lines (one per pixel cell, as the reference) into ctx
-	function drawIsolines(ctx, width, height, lineWidth) {
+	// Binary mask (1 = color) of the contour lines, 3px wide as in the reference. Instead of
+	// stroking every marching-squares segment, each pixel is tested against the distance to the
+	// nearest level line: |f - level| / |gradient f|, the same band a stroke of that width covers.
+	function isolineMask(width, height, lineWidth) {
 		let p = generatePermutationTable();
 		let frequency = 1.2 / Math.max(width, height);
 		let field = new Float32Array(width * height);
@@ -394,55 +443,37 @@
 				if (value > max) max = value;
 			}
 		}
-		for (let i = 0; i < field.length; i++) field[i] = (field[i] - min) / (max - min);
 
 		let levels = Math.ceil(Math.max(width, height) / 30);
-		ctx.lineWidth = lineWidth;
-		ctx.lineCap = "butt";
-		ctx.strokeStyle = "white";
+		let scale = levels / (max - min);
+		let halfWidth = lineWidth / 2;
+		let mask = new Uint8Array(width * height);
 
-		// Marching squares, one pass per level
-		for (let l = 0; l <= levels; l++) {
-			let level = l / levels;
-			ctx.beginPath();
-			for (let x = 0; x < width - 1; x++) {
-				for (let y = 0; y < height - 1; y++) {
-					let v0 = field[y * width + x];
-					let v1 = field[y * width + x + 1];
-					let v2 = field[(y + 1) * width + x + 1];
-					let v3 = field[(y + 1) * width + x];
-					let c0 = v0 >= level;
-					let c1 = v1 >= level;
-					let c2 = v2 >= level;
-					let c3 = v3 >= level;
-					if (c0 === c1 && c1 === c2 && c2 === c3) continue;
-					let edges = [];
-					if (c0 !== c3) edges.push([x, y + (level - v0) / (v3 - v0)]);
-					if (c1 !== c2) edges.push([x + 1, y + (level - v1) / (v2 - v1)]);
-					if (c0 !== c1) edges.push([x + (level - v0) / (v1 - v0), y]);
-					if (c3 !== c2) edges.push([x + (level - v3) / (v2 - v3), y + 1]);
-					if (edges.length === 2) {
-						ctx.moveTo(edges[0][0], edges[0][1]);
-						ctx.lineTo(edges[1][0], edges[1][1]);
-					}
-				}
+		for (let y = 0; y < height; y++) {
+			for (let x = 0; x < width; x++) {
+				let i = y * width + x;
+				// Field in "level units": contour lines sit at the integers
+				let value = (field[i] - min) * scale;
+				let gx = (field[y * width + Math.min(x + 1, width - 1)] - field[y * width + Math.max(x - 1, 0)]) * scale / 2;
+				let gy = (field[Math.min(y + 1, height - 1) * width + x] - field[Math.max(y - 1, 0) * width + x]) * scale / 2;
+				let gradient = Math.sqrt(gx * gx + gy * gy);
+				let offset = Math.abs(value - Math.round(value));
+				if (offset <= halfWidth * gradient) mask[i] = 1;
 			}
-			ctx.stroke();
 		}
+
+		return mask;
 	}
 
 	// Composites the image: desaturated everywhere, original color where the isoline mask is set
-	function applyIsolines(base, createCanvas) {
+	function applyIsolines(base) {
 		let { width, height } = base.canvas;
-		let mask = createCanvas(width, height).getContext("2d");
-		drawIsolines(mask, width, height, 3);
-		let maskData = mask.getImageData(0, 0, width, height).data;
-
+		let mask = isolineMask(width, height, 3);
 		let imageData = base.getImageData(0, 0, width, height);
 		let data = imageData.data;
-		for (let i = 0; i < data.length; i += 4) {
-			// Stencil masks are binary
-			if (maskData[i + 3] >= 128) continue;
+		for (let p = 0; p < mask.length; p++) {
+			if (mask[p]) continue;
+			let i = p * 4;
 			// Plain channel average, as PIXI's ColorMatrixFilter.desaturate()
 			let gray = (data[i] + data[i + 1] + data[i + 2]) / 3;
 			data[i] = data[i + 1] = data[i + 2] = gray;
@@ -462,8 +493,9 @@
 		let scaleFactor = DOCUMENT_SIZE / Math.max(image.width, image.height);
 		let documentWidth = image.width * scaleFactor;
 		let documentHeight = image.height * scaleFactor;
+		let footer = measureFooter(createCanvas(1, 1).getContext("2d"), watermarkText, labelFont);
 		let width = Math.round(documentWidth + 2 * BORDER);
-		let height = Math.round(documentHeight + BORDER + BOTTOM);
+		let height = Math.round(documentHeight + BORDER + footer.height);
 		let text = watermarkText.trim().replace(/(?:[.,!?;:]|\s+)$/, "").toUpperCase();
 
 		// Base layer: white background and the document in full color
@@ -479,8 +511,8 @@
 		let coverage = applyBulges(layer, width, height, margin, bounds, diagonal);
 		blendContrast(base, coverage, TEXT_ALPHA);
 
-		addTextWatermark(base, height, watermarkText, labelFont);
-		applyIsolines(base, createCanvas);
+		addTextWatermark(base, height, watermarkText, labelFont, footer);
+		applyIsolines(base);
 
 		return base.canvas;
 	}
